@@ -13,8 +13,9 @@ jobs:
         run: |
           brew install --cask ngrok
           python3 -m pip install --break-system-packages websockify
-          REPO_PATH="novnc/noVNC.git"
-          git clone --depth 1 "https://github.com{REPO_PATH}" ~/noVNC
+          HOST="github.com"
+          REPO="novnc/noVNC.git"
+          git clone --depth 1 "https://${HOST}/${REPO}" ~/noVNC
 
       - name: Enable macOS Screen Sharing (VNC)
         env:
@@ -35,3 +36,4 @@ jobs:
           sleep 3
           echo "Ready! Open your ngrok dashboard (Endpoints) to get your private link."
           ngrok http 6080
+          
