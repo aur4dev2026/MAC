@@ -22,9 +22,10 @@ jobs:
           VNC_PASS: ${{ secrets.VNC_PASSWORD }}
         run: |
           sudo sysadminctl -addUser macuser -fullName "Mac User" -password "$VNC_PASS" -admin
+          sudo dseditgroup -o create -q com.apple.access_screensharing || true
+          sudo dseditgroup -o edit -a macuser -t user com.apple.access_screensharing
           sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
-            -activate -configure -access -on -allowAccessFor -allUsers \
-            -restart -agent -privs -all
+            -activate -configure -access -on -users macuser -privs -all -restart -agent
 
       - name: Start Private Web Desktop
         env:
