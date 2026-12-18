@@ -11,7 +11,9 @@ jobs:
     steps:
       - name: Install noVNC & ngrok
         run: |
-          brew install novnc ngrok
+          brew install ngrok python
+          pip3 install --break-system-packages websockify
+          git clone --depth 1 https://github.com ~/noVNC
 
       - name: Enable macOS Screen Sharing (VNC)
         env:
@@ -28,7 +30,8 @@ jobs:
           NGROK_TOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
         run: |
           ngrok config add-authtoken "$NGROK_TOKEN"
-          websockify --web=/usr/local/opt/novnc/share/novnc/ 6080 localhost:5900 &
+          websockify --web=$HOME/noVNC 6080 localhost:5900 &
           sleep 3
           echo "Ready! Open your ngrok dashboard (Endpoints) to get your private link."
           ngrok http 6080
+          
