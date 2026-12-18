@@ -5,7 +5,7 @@ on:
 
 jobs:
   macos-vm:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 120
 
     steps:
@@ -28,7 +28,7 @@ jobs:
           NGROK_TOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
         run: |
           ngrok config add-authtoken "$NGROK_TOKEN"
-          websockify --web=/opt/homebrew/opt/novnc/share/novnc/ 6080 localhost:5900 &
+          websockify --web=/usr/local/opt/novnc/share/novnc/ 6080 localhost:5900 &
           sleep 3
           echo "Ready! Open your ngrok dashboard (Endpoints) to get your private link."
           ngrok http 6080
