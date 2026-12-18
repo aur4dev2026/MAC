@@ -9,18 +9,21 @@ jobs:
     timeout-minutes: 120
 
     steps:
-      - name: Install noVNC & ngrok
+      - name: Install Tools
         run: |
-          brew install --cask ngrok
+          brew install --cask ngrok betterdisplay
           python3 -m pip install --break-system-packages websockify
           HOST="github.com"
           REPO="novnc/noVNC.git"
           git clone --depth 1 "https://${HOST}/${REPO}" ~/noVNC
 
-      - name: Enable macOS Screen Sharing (VNC)
+      - name: Create Virtual Display & Enable Screen Sharing
         env:
           VNC_PASS: ${{ secrets.VNC_PASSWORD }}
         run: |
+          open -a BetterDisplay
+          sleep 5
+          /Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay create -type=VirtualScreen -aspectWidth=16 -aspectHeight=9 -hiDPI=off -name="VirtualMac" || true
           PASS="${VNC_PASS:-yoo123}"
           sudo sysadminctl -addUser macuser -fullName "Mac User" -password "$PASS" -admin
           sudo dseditgroup -o create -q com.apple.access_screensharing || true
@@ -28,7 +31,7 @@ jobs:
           sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
             -activate -configure -access -on -allowAccessFor -allUsers \
             -users macuser -privs -all -restart -agent
-          caffeinate -u -t 2 &
+          caffeinate -u -t 5 &
 
       - name: Start Private Web Desktop
         env:
