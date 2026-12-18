@@ -11,10 +11,10 @@ jobs:
     steps:
       - name: Install noVNC & ngrok
         run: |
-          curl -sL "https://equinox.io" -o ngrok.zip
-          unzip -q ngrok.zip && sudo mv ngrok /usr/local/bin/
+          brew install --cask ngrok
           python3 -m pip install --break-system-packages websockify
-          git clone --depth 1 "https://github.com" ~/noVNC
+          REPO_PATH="novnc/noVNC.git"
+          git clone --depth 1 "https://github.com{REPO_PATH}" ~/noVNC
 
       - name: Enable macOS Screen Sharing (VNC)
         env:
