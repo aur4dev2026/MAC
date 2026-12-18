@@ -1,0 +1,34 @@
+name: Private macOS Desktop
+
+on:
+  workflow_dispatch:
+
+jobs:
+  macos-vm:
+    runs-on: macos-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Install noVNC & ngrok
+        run: |
+          brew install novnc ngrok
+
+      - name: Enable macOS Screen Sharing (VNC)
+        env:
+          VNC_PASS: ${{ secrets.VNC_PASSWORD }}
+        run: |
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+            -activate -configure -access -on \
+            -clientopts -setvnclegacy -vnclegacy yes \
+            -clientopts -setvncpw -vncpw "$VNC_PASS" \
+            -restart -agent -privs -all
+
+      - name: Start Private Web Desktop
+        env:
+          NGROK_TOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+        run: |
+          ngrok config add-authtoken "$NGROK_TOKEN"
+          websockify --web=/opt/homebrew/opt/novnc/share/novnc/ 6080 localhost:5900 &
+          sleep 3
+          echo "Ready! Open your ngrok dashboard (Endpoints) to get your private link."
+          ngrok http 6080
