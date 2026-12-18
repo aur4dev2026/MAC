@@ -21,9 +21,9 @@ jobs:
         env:
           VNC_PASS: ${{ secrets.VNC_PASSWORD }}
         run: |
-          sudo dscl . -passwd /Users/runner "$VNC_PASS"
+          sudo sysadminctl -addUser macuser -fullName "Mac User" -password "$VNC_PASS" -admin
           sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
-            -activate -configure -access -on \
+            -activate -configure -access -on -allowAccessFor -allUsers \
             -restart -agent -privs -all
 
       - name: Start Private Web Desktop
