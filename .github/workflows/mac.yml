@@ -1,34 +1,120 @@
-name: Private macOS Desktop
+# .github/workflows/mac.yml
+name: macOS Remote Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long to keep the desktop alive (max ~340)"
+        default: "300"
 
 jobs:
-  macos-vm:
+  desktop:
     runs-on: macos-26-intel
-    timeout-minutes: 120
-
+    timeout-minutes: 350
+    env:
+      VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
+      NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+      NOVNC_VERSION: "1.5.0"
     steps:
-      - name: Install RustDesk
+      - name: Prepare credentials
         run: |
-          brew install --cask rustdesk
+          PASS="${VNC_PASSWORD:-}"
+          [ -z "$PASS" ] && PASS="Mac12345"
+          # Legacy VNC auth only uses the first 8 characters
+          VNCPW="${PASS:0:8}"
+          while [ ${#VNCPW} -lt 4 ]; do VNCPW="${VNCPW}0"; done
+          echo "::add-mask::$PASS"
+          echo "::add-mask::$VNCPW"
+          echo "PASS=$PASS"   >> "$GITHUB_ENV"
+          echo "VNCPW=$VNCPW" >> "$GITHUB_ENV"
 
-      - name: Configure RustDesk & User
-        env:
-          VNC_PASS: ${{ secrets.VNC_PASSWORD }}
+      - name: Keep display awake, disable lock/screensaver
         run: |
-          PASS="${VNC_PASS:-yoo123}"
-          sudo sysadminctl -addUser macuser -fullName "Mac User" -password "$PASS" -admin
-          sudo /Applications/RustDesk.app/Contents/MacOS/RustDesk --password "$PASS"
-          open -a RustDesk
-          sleep 5
+          sudo pmset -a sleep 0 displaysleep 0 disksleep 0 disablesleep 1 || true
+          defaults -currentHost write com.apple.screensaver idleTime 0 || true
+          defaults write com.apple.screensaver askForPassword -int 0 || true
+          sudo defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime 0 || true
+          nohup caffeinate -dimsu >/dev/null 2>&1 &
+          echo "Console user: $(stat -f%Su /dev/console)"
 
-      - name: Show Private RustDesk ID
+      - name: Best-effort runner password (stdin closed so it can never hang)
         run: |
+          sudo sysadminctl -resetPasswordFor runner -newPassword "$PASS" </dev/null >/dev/null 2>&1 \
+            && echo "runner password set" || echo "runner password unchanged (not needed for VNC)"
+
+      - name: Pre-grant Screen Recording to screen sharing agents (no dialogs)
+        run: |
+          DB="/Library/Application Support/com.apple.TCC/TCC.db"
+          for c in com.apple.screensharing.agent com.apple.ScreenSharing com.apple.RemoteDesktopAgent; do
+            sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,flags,last_modified) VALUES ('kTCCServiceScreenCapture','$c',0,2,4,1,0,strftime('%s','now'));" 2>/dev/null || true
+          done
+          true
+
+      - name: Enable Screen Sharing / VNC
+        run: |
+          K=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+          sudo "$K" -activate -configure -access -on -privs -all -restart -agent
+          sudo "$K" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$VNCPW"
+          sudo "$K" -configure -allowAccessFor -allUsers -privs -all || true
+          sudo "$K" -restart -agent -console || true
+          # Fallback: load screensharing daemon directly
+          sudo launchctl enable system/com.apple.screensharing 2>/dev/null || true
+          sudo launchctl load -w /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
+          for i in $(seq 1 30); do
+            nc -z 127.0.0.1 5900 && echo "VNC port 5900 is up" && exit 0
+            sleep 1
+          done
+          echo "Port 5900 never opened"; sudo lsof -iTCP -sTCP:LISTEN -nP | head -20; exit 1
+
+      - name: Install noVNC + websockify (no Homebrew)
+        run: |
+          python3 -m pip install --break-system-packages websockify
+          curl -fsSL "https://github.com/novnc/noVNC/archive/refs/tags/v${NOVNC_VERSION}.tar.gz" -o novnc.tgz
+          tar xzf novnc.tgz
+          ln -sf vnc.html "noVNC-${NOVNC_VERSION}/index.html"
+
+      - name: Serve desktop and open tunnel
+        run: |
+          WEBROOT="$PWD/noVNC-${NOVNC_VERSION}"
+          nohup python3 -m websockify --web "$WEBROOT" 6080 127.0.0.1:5900 > websockify.log 2>&1 &
+          sleep 3
+          curl -fsI http://127.0.0.1:6080/vnc.html >/dev/null && echo "noVNC is serving"
+
+          URL=""
+          if [ -n "${NGROK_AUTHTOKEN:-}" ]; then
+            curl -fsSL https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-darwin-amd64.zip -o ngrok.zip
+            unzip -oq ngrok.zip
+            ./ngrok config add-authtoken "$NGROK_AUTHTOKEN"
+            nohup ./ngrok http 6080 --log=stdout > tunnel.log 2>&1 &
+            for i in $(seq 1 40); do
+              URL=$(curl -s http://127.0.0.1:4040/api/tunnels | python3 -c 'import sys,json
+try: print(json.load(sys.stdin)["tunnels"][0]["public_url"])
+except Exception: pass' 2>/dev/null || true)
+              [ -n "$URL" ] && break; sleep 2
+            done
+          else
+            # No ngrok token: fall back to a free Cloudflare quick tunnel
+            curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz -o cf.tgz
+            tar xzf cf.tgz
+            nohup ./cloudflared tunnel --url http://127.0.0.1:6080 --no-autoupdate > tunnel.log 2>&1 &
+            for i in $(seq 1 40); do
+              URL=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' tunnel.log | head -1 || true)
+              [ -n "$URL" ] && break; sleep 2
+            done
+          fi
+
+          if [ -z "$URL" ]; then echo "Tunnel failed:"; cat tunnel.log; exit 1; fi
+          FULL="$URL/vnc.html?autoconnect=true&resize=scale"
+          echo "::notice title=Open this URL::$FULL"
           echo "=========================================="
-          echo "YOUR RUSTDESK ID:"
-          /Applications/RustDesk.app/Contents/MacOS/RustDesk --get-id
-          echo "Password: Use your VNC_PASSWORD secret"
-          echo "Open https://rustdesk.com in your browser to connect!"
+          echo "  Desktop URL: $FULL"
+          echo "  Password   : (your VNC_PASSWORD secret, first 8 chars, or Mac12345)"
           echo "=========================================="
-          sleep 7000
+
+          END=$(( $(date +%s) + ${{ github.event.inputs.minutes || 300 }} * 60 ))
+          while [ "$(date +%s)" -lt "$END" ]; do
+            sleep 300
+            echo "alive: $FULL"
+            nc -z 127.0.0.1 5900 || { echo "VNC died"; exit 1; }
+          done
