@@ -9,36 +9,26 @@ jobs:
     timeout-minutes: 120
 
     steps:
-      - name: Install Tools
+      - name: Install RustDesk
         run: |
-          brew install --cask ngrok betterdisplay
-          python3 -m pip install --break-system-packages websockify
-          HOST="github.com"
-          REPO="novnc/noVNC.git"
-          git clone --depth 1 "https://${HOST}/${REPO}" ~/noVNC
+          brew install --cask rustdesk
 
-      - name: Create Virtual Display & Enable Screen Sharing
+      - name: Configure RustDesk & User
         env:
           VNC_PASS: ${{ secrets.VNC_PASSWORD }}
         run: |
-          open -a BetterDisplay
-          sleep 5
-          /Applications/BetterDisplay.app/Contents/MacOS/BetterDisplay create -type=VirtualScreen -aspectWidth=16 -aspectHeight=9 -hiDPI=off -name="VirtualMac" || true
           PASS="${VNC_PASS:-yoo123}"
           sudo sysadminctl -addUser macuser -fullName "Mac User" -password "$PASS" -admin
-          sudo dseditgroup -o create -q com.apple.access_screensharing || true
-          sudo dseditgroup -o edit -a macuser -t user com.apple.access_screensharing
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
-            -activate -configure -access -on -allowAccessFor -allUsers \
-            -users macuser -privs -all -restart -agent
-          caffeinate -u -t 5 &
+          sudo /Applications/RustDesk.app/Contents/MacOS/RustDesk --password "$PASS"
+          open -a RustDesk
+          sleep 5
 
-      - name: Start Private Web Desktop
-        env:
-          NGROK_TOKEN: ${{ secrets.NGROK_AUTHTOKEN }}
+      - name: Show Private RustDesk ID
         run: |
-          ngrok config add-authtoken "$NGROK_TOKEN"
-          websockify --web=$HOME/noVNC 6080 localhost:5900 &
-          sleep 3
-          echo "Ready! Open your ngrok dashboard (Endpoints) to get your private link."
-          ngrok http 6080
+          echo "=========================================="
+          echo "YOUR RUSTDESK ID:"
+          /Applications/RustDesk.app/Contents/MacOS/RustDesk --get-id
+          echo "Password: Use your VNC_PASSWORD secret"
+          echo "Open https://rustdesk.com in your browser to connect!"
+          echo "=========================================="
+          sleep 7000
